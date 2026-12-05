@@ -29,6 +29,7 @@ __all__ = ["Database", "MIGRATIONS", "SCHEMA_VERSION", "PURGEABLE_STATUSES"]
 
 #: Nur abgeschlossene Einträge sind löschbar – nie der aktive Task.
 PURGEABLE_STATUSES = (EntryStatus.STOPPED, EntryStatus.DISCARDED)
+_MAX_PURGE_UUIDS = 500  # Platzhalter je Abfrage begrenzen (SQLite-Grenze, Merkzettelgröße)
 
 # Jede Migration ist eine Liste von SQL-Anweisungen; Index+1 = Zielversion.
 MIGRATIONS: list[list[str]] = [
@@ -403,11 +404,21 @@ class Database:
 
     # --- Löschen ----------------------------------------------
     @staticmethod
-    def _purge_where(before: date | None, discarded: bool) -> tuple[str, list[Any]]:
-        if before is None and not discarded:
-            raise ValueError("Löschen braucht ein Datum oder 'verworfene'")
+    def _purge_where(
+        before: date | None, discarded: bool, uuids: Iterable[str] | None = None
+    ) -> tuple[str, list[Any]]:
+        if isinstance(uuids, (str, bytes)):  # sonst zeichenweise zerlegt
+            raise TypeError("uuids muss eine Liste von UUIDs sein, kein einzelner String")
+        picked = list(dict.fromkeys(uuids)) if uuids is not None else []
+        if before is None and not discarded and not picked:
+            raise ValueError("Löschen braucht ein Datum, 'verworfene' oder Einträge")
+        if len(picked) > _MAX_PURGE_UUIDS:
+            raise ValueError(f"Höchstens {_MAX_PURGE_UUIDS} Einträge auf einmal löschen")
         conds: list[str] = []
         params: list[Any] = []
+        if picked:
+            conds.append("uuid IN (" + ",".join("?" * len(picked)) + ")")
+            params.extend(picked)
         if before is not None:
             conds.append("substr(start_at, 1, 10) < ?")
             params.append(before.isoformat())
@@ -418,9 +429,12 @@ class Database:
         sql = f"status IN ({marks}) AND (" + " OR ".join(conds) + ")"
         return sql, [str(x) for x in PURGEABLE_STATUSES] + params
 
-    def purgeable_uuids(self, before: date | None = None, discarded: bool = False) -> list[str]:
+    def purgeable_uuids(
+        self, before: date | None = None, discarded: bool = False,
+        uuids: Iterable[str] | None = None,
+    ) -> list[str]:
         """UUIDs der Einträge, die :meth:`purge` löschen würde (Vorschau)."""
-        where, params = self._purge_where(before, discarded)
+        where, params = self._purge_where(before, discarded, uuids)
         with self._lock:
             rows = self._conn.execute(
                 f"SELECT uuid FROM entries WHERE {where} ORDER BY start_at, id", params
@@ -440,12 +454,15 @@ class Database:
         return found
 
     def purge(
-        self, before: date | None = None, discarded: bool = False, at: datetime | None = None
+        self, before: date | None = None, discarded: bool = False, at: datetime | None = None,
+        uuids: Iterable[str] | None = None,
     ) -> dict[str, Any]:
         """Abgeschlossene Einträge endgültig löschen (eine Transaktion).
 
         - ``before``: Einträge mit lokalem Startdatum < ``before`` (gespeichert + verworfen)
         - ``discarded``: zusätzlich alle verworfenen Einträge
+        - ``uuids``: zusätzlich genau diese Einträge (z. B. ein einzelner Eintrag;
+          höchstens 500); die Kriterien werden mit ODER verknüpft
         - aktive Einträge (running/paused/stopping) werden nie gelöscht
         - ``entry_items``/``pauses`` per ``ON DELETE CASCADE``; ``audit_log`` der
           gelöschten Einträge sowie verwaiste Audit-Zeilen vor ``before``
@@ -455,14 +472,18 @@ class Database:
         Rückgabe ``{"uuids": [...], "entries": n, "audit": m}``. Danach
         :meth:`vacuum` aufrufen, damit Reste aus Datei und WAL verschwinden.
         """
-        where, params = self._purge_where(before, discarded)
+        if isinstance(uuids, (str, bytes)):
+            raise TypeError("uuids muss eine Liste von UUIDs sein, kein einzelner String")
+        uuids = list(uuids) if uuids is not None else None
+        where, params = self._purge_where(before, discarded, uuids)
+        selected = bool(uuids)  # Einzelauswahl (leere Liste zählt nicht)
         with self.transaction() as conn:
-            uuids = [
+            found = [
                 r["uuid"]
                 for r in conn.execute(f"SELECT uuid FROM entries WHERE {where}", params)
             ]
             audit = 0
-            for u in uuids:
+            for u in found:
                 audit += conn.execute("DELETE FROM audit_log WHERE entry_uuid=?", (u,)).rowcount
             cur = conn.execute(f"DELETE FROM entries WHERE {where}", params)
             entries = cur.rowcount
@@ -472,19 +493,17 @@ class Database:
                     " AND entry_uuid NOT IN (SELECT uuid FROM entries)",
                     (before.isoformat(),),
                 ).rowcount
-            self.add_audit(
-                "",
-                "purge",
-                {
-                    "before": before.isoformat() if before else None,
-                    "discarded": bool(discarded),
-                    "entries": entries,
-                    "audit": audit,
-                },
-                at=at,
-                conn=conn,
-            )
-        return {"uuids": uuids, "entries": entries, "audit": audit}
+            diff: dict[str, Any] = {
+                "before": before.isoformat() if before else None,
+                "discarded": bool(discarded),
+                "entries": entries,
+                "audit": audit,
+            }
+            if selected:  # Einzelauswahl: nur die Anzahl, keine UUIDs/Inhalte
+                diff["selected"] = True
+            if not (selected and entries == 0):  # nichts gelöscht → kein Vermerk
+                self.add_audit("", "purge", diff, at=at, conn=conn)
+        return {"uuids": found, "entries": entries, "audit": audit}
 
     def vacuum(self) -> None:
         """WAL zurückschreiben, Datei neu aufbauen (``VACUUM``), WAL leeren."""

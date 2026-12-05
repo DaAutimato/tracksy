@@ -8,6 +8,32 @@ ist Tracksy experimentell – auch kleinere Versionssprünge können Bedienung o
 Aktualisieren: `./scripts/tracksy-update.sh` im Ordner `tracksy` (siehe README). Das Skript zeigt
 vor der Rückfrage die Änderungen der neuen Versionen aus dieser Datei an.
 
+Versionen vor 0.12.5 sind nur hier beschrieben; im Repository gibt es für sie keine Tags.
+
+## [0.13.0] – 2026-12-05
+
+### Neu
+- Einzelne Einträge löschen: In der Übersicht beim Bearbeiten eines Eintrags gibt es ganz unten
+  den Knopf „Eintrag löschen“. Er erscheint nur bei gespeicherten oder verworfenen Einträgen, nicht
+  beim Anlegen und nicht beim laufenden Task. Vorher fragt Tracksy mit Datum, Zeit und Kunde nach
+  („Abbrechen“ ist vorgewählt). Gelöscht werden der Eintrag mit Tätigkeiten, Pausen,
+  Änderungsverlauf und Zeilen im CSV-Protokoll.
+
+### Geändert
+- Python-Paket numpy von 2.5.4 auf 2.5.5 aktualisiert (Fehlerbehebungsversion, keine bekannte
+  Sicherheitslücke in 2.5.4). Wird beim Update von PyPI geladen (ca. 17 MB), Lizenz unverändert.
+  Alle übrigen Pakete (openpyxl, et_xmlfile, sounddevice, cffi, pycparser, tomli_w, setuptools)
+  und die Spracherkennung (whisper.cpp) bleiben unverändert.
+
+### Hinweis
+- Das Löschen ist endgültig und lässt sich nicht rückgängig machen. Bereits angelegte Sicherungen
+  und schon erzeugte Exporte enthalten den Eintrag weiterhin – entferne sie bei Bedarf selbst.
+- Gelingt das Löschen in der Datenbank, aber nicht sofort im CSV-Protokoll, meldet Tracksy das;
+  die Protokollzeilen bleiben dann vorerst stehen, Tracksy versucht die Bereinigung beim nächsten
+  Start erneut. Bleibt das Protokoll dauerhaft gesperrt (z. B. fehlende Schreibrechte), gelingt das
+  erst, wenn die Ursache behoben ist.
+- Einzelne Einträge lassen sich nur in der Oberfläche löschen, nicht per Sprache oder Kommandozeile.
+
 ## [0.12.6] – 2026-11-07
 
 ### Neu
@@ -235,10 +261,6 @@ vor der Rückfrage die Änderungen der neuen Versionen aus dieser Datei an.
   Ergänzungsdialog beim Stoppen; Tages- und Monatsübersicht; Export als XLSX und CSV;
   Sicherung, Aufbewahrungsfrist und Löschen; Hell/Dunkel.
 
-[0.12.1]: https://github.com/DaAutimato/tracksy/compare/v0.12.0...v0.12.1
-[0.12.0]: https://github.com/DaAutimato/tracksy/compare/v0.11.1...v0.12.0
-[0.11.1]: https://github.com/DaAutimato/tracksy/compare/v0.11.0...v0.11.1
-[0.11.0]: https://github.com/DaAutimato/tracksy/compare/v0.10.1...v0.11.0
-[0.10.1]: https://github.com/DaAutimato/tracksy/compare/v0.10.0...v0.10.1
-[0.10.0]: https://github.com/DaAutimato/tracksy/compare/v0.9.0...v0.10.0
-[0.9.0]: https://github.com/DaAutimato/tracksy/releases/tag/v0.9.0
+[0.13.0]: https://github.com/DaAutimato/tracksy/compare/v0.12.6...v0.13.0
+[0.12.6]: https://github.com/DaAutimato/tracksy/compare/v0.12.5...v0.12.6
+[0.12.5]: https://github.com/DaAutimato/tracksy/releases/tag/v0.12.5

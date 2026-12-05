@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -12,8 +13,15 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from ..core.sanitize import MAX_FIELD_LEN, MAX_TEXT_LEN, InputLimitError  # noqa: E402
+from ..logutil import log_failure  # noqa: E402
 from .viewmodel import (  # noqa: E402
+    DELETE_ENTRY_BUTTON,
+    DELETE_ENTRY_DONE,
+    DELETE_ENTRY_PARTIAL,
+    DELETE_ENTRY_HEADING,
     combine_local,
+    delete_entry_body,
+    delete_entry_error,
     drop_unchanged_rounded,
     format_date_de,
     format_date_short,
@@ -37,6 +45,8 @@ if TYPE_CHECKING:  # pragma: no cover
     from ..app import ZeitApp
     from ..core.models import Entry
 
+log = logging.getLogger(__name__)
+
 
 class EntryEditor(Adw.Dialog):
     """Modi: gespeicherter Eintrag, neuer Eintrag, laufender Task (eingeschränkt)."""
@@ -47,6 +57,9 @@ class EntryEditor(Adw.Dialog):
         self.app = app
         self.entry = entry
         self.active = active
+        self.delete_btn: Gtk.Button | None = None
+        self.last_dialog: Adw.AlertDialog | None = None  # für Tests
+        self._deleting = False
         self.set_content_width(520)
         self.set_content_height(760)
         if active:
@@ -118,6 +131,8 @@ class EntryEditor(Adw.Dialog):
             g4.add(self.addendum)
             page.add(g4)
             page.add(self.items)
+        if entry is not None and not active:
+            page.add(self._build_delete_group())
 
         tv.set_content(page)
         self.toasts = Adw.ToastOverlay(child=tv)
@@ -132,6 +147,23 @@ class EntryEditor(Adw.Dialog):
 
         self._load(day)
         self.set_focus(self.customer)
+
+    def _build_delete_group(self) -> Adw.PreferencesGroup:
+        """Eigene Gruppe am Seitenende: „Eintrag löschen“ (mit Rückfrage)."""
+        group = Adw.PreferencesGroup()
+        group.add_css_class("entry-delete-group")
+        # Destruktiv, aber ruhig: getönte Fläche wie „Verwerfen …“ (style.css)
+        btn = Gtk.Button(child=Adw.ButtonContent(icon_name="user-trash-symbolic",
+                                                 label=DELETE_ENTRY_BUTTON))
+        btn.set_name("entry-delete")
+        btn.add_css_class("discard-button")
+        btn.add_css_class("entry-delete-button")
+        btn.set_halign(Gtk.Align.FILL)
+        a11y(btn, "Eintrag löschen", "Eintrag endgültig löschen (mit Rückfrage)")
+        btn.connect("clicked", lambda *_: self.ask_delete())
+        group.add(btn)
+        self.delete_btn = btn
+        return group
 
     def _load(self, day: date | None) -> None:
         e = self.entry
@@ -250,3 +282,63 @@ class EntryEditor(Adw.Dialog):
             return
         self.app.toast(msg)
         self.close()
+
+    # ------------------------------------------------------------------ Löschen
+    def ask_delete(self) -> Adw.AlertDialog | None:
+        """Rückfrage „Eintrag löschen?“ – Abbrechen ist Standard und Escape."""
+        if self.entry is None or self.active or self._deleting or self._delete_dialog_open():
+            return None
+        dlg = Adw.AlertDialog(heading=DELETE_ENTRY_HEADING, body=delete_entry_body(self.entry))
+        dlg.add_response("cancel", "Abbrechen")
+        dlg.add_response("ok", "OK")
+        dlg.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("cancel")
+        dlg.set_close_response("cancel")
+        dlg.connect("response", self._on_delete_response)
+        if self.delete_btn is not None:
+            self.delete_btn.set_sensitive(False)  # kein zweiter Dialog per Doppelklick
+        self.last_dialog = dlg
+        dlg.present(self)
+        return dlg
+
+    def _delete_dialog_open(self) -> bool:
+        dlg = self.last_dialog
+        return dlg is not None and dlg.get_mapped()
+
+    def _on_delete_response(self, dlg: Adw.AlertDialog, response: str) -> None:
+        if response == "ok":
+            self.delete()
+        elif self.delete_btn is not None and not self._deleting:
+            self.delete_btn.set_sensitive(True)
+            self.delete_btn.grab_focus()
+
+    def delete(self) -> bool:
+        """Eintrag endgültig löschen; ungespeicherte Änderungen im Editor verfallen.
+
+        Wie das Löschen unter Einstellungen → Daten synchron im Main-Loop; die
+        Übersicht aktualisiert sich über das Service-Ereignis ``purged``.
+        """
+        if self.entry is None or self.active or self._deleting:
+            return False
+        self._deleting = True
+        if self.delete_btn is not None:
+            self.delete_btn.set_sensitive(False)
+        from ..service import EntryDeletedPartially  # noqa: PLC0415
+
+        done_text = DELETE_ENTRY_DONE
+        try:
+            self.app.service.delete_entry(self.entry.uuid)
+        except EntryDeletedPartially as exc:  # DB gelöscht, CSV folgt per Merkzettel
+            log_failure(log, "Eintrag gelöscht, CSV-Protokoll noch offen", exc.__cause__ or exc)
+            done_text = DELETE_ENTRY_PARTIAL
+        except Exception as exc:  # ValueError, LookupError, OSError, sqlite3.Error …
+            log_failure(log, "Eintrag löschen fehlgeschlagen", exc)
+            self._deleting = False
+            self._fail(delete_entry_error(exc))
+            if self.delete_btn is not None:
+                self.delete_btn.set_sensitive(True)
+                self.delete_btn.grab_focus()
+            return False
+        self.app.toast(done_text)
+        self.close()
+        return True

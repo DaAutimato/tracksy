@@ -23,7 +23,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -268,8 +268,10 @@ def purge(
     discarded: bool = False,
     keep_backup: bool = False,
     now: datetime | None = None,
+    uuids: Iterable[str] | None = None,
 ) -> PurgeResult:
-    """Einträge vor ``before`` und/oder alle verworfenen Einträge endgültig löschen.
+    """Einträge vor ``before``, alle verworfenen und/oder genau die Einträge
+    ``uuids`` (z. B. ein einzelner Eintrag) endgültig löschen.
 
     Reihenfolge: offenen Merkzettel nachholen → Merkzettel mit den UUIDs
     schreiben → SQLite (eine Transaktion) → CSV-Protokoll neu schreiben →
@@ -277,17 +279,18 @@ def purge(
     nächste Aufruf (oder ``resume_pending_purge`` beim App-Start) ihn nach.
     Aktive Einträge werden nie gelöscht.
     """
-    if before is None and not discarded:
-        raise ValueError("Löschen braucht ein Datum oder 'verworfene'")
+    picked = list(dict.fromkeys(uuids)) if uuids is not None else None
+    if before is None and not discarded and not picked:
+        raise ValueError("Löschen braucht ein Datum, 'verworfene' oder Einträge")
     now = now or _now()
     with _purge_lock(csv.path.parent):
         _resume_locked(db, csv)
         pending = _pending_path(csv)
-        planned = db.purgeable_uuids(before, discarded)
+        planned = db.purgeable_uuids(before, discarded, picked)
         if planned:
             _write_pending(pending, planned)
         try:
-            stats = db.purge(before, discarded, at=now)
+            stats = db.purge(before, discarded, at=now, uuids=picked)
         except BaseException:
             _clear_pending(pending)  # nichts gelöscht → kein Nachholen nötig
             raise

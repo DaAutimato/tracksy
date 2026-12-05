@@ -208,6 +208,10 @@ button.discard-button:hover { background-color: alpha(@tracksy_danger, 0.15); }
 button.discard-button:active { background-color: alpha(@tracksy_danger, 0.22); }
 button.discard-button:focus-visible { outline-color: alpha(@tracksy_danger, 0.5); }
 
+/* Eintrag bearbeiten: „Eintrag löschen“ abgesetzt vom Inhalt, ganz unten */
+.entry-delete-group { margin-top: 12px; }
+button.entry-delete-button { min-height: 40px; }
+
 /* --- Übersicht ----------------------------------------------------------- */
 .period-label {
   font-weight: 700;

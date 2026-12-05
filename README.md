@@ -14,7 +14,7 @@
 </p>
 
 > [!WARNING]
-> **Experimentell.** Tracksy ist eine frühe Testversion (0.12). Funktionen, Datenformat und Bedienung können sich noch ändern, und Fehler sind möglich. Bitte sichere deine Daten regelmäßig (`zeit backup`) und verlasse dich für abrechnungsrelevante Zeiten nicht allein auf diese Version.
+> **Experimentell.** Tracksy ist eine frühe Testversion (0.13). Funktionen, Datenformat und Bedienung können sich noch ändern, und Fehler sind möglich. Bitte sichere deine Daten regelmäßig (`zeit backup`) und verlasse dich für abrechnungsrelevante Zeiten nicht allein auf diese Version.
 
 ## Was ist Tracksy?
 
@@ -33,10 +33,10 @@ Tracksy läuft derzeit unter Linux (siehe [Unterstützte Systeme](#unterstützte
 - **Ergänzungsdialog beim Stoppen** – Freitext und weitere erledigte Tätigkeiten, auch per Diktat
 - **Absturzsicher** – jede Änderung wird sofort gespeichert; ein laufender Task wird nach einem Absturz wieder aufgenommen, die Ausfallzeit wird nachgefragt
 - **Ruhezustand** – nach Standby oder Ruhezustand fragt Tracksy, ob die Zeit dazwischen abgezogen werden soll
-- **Übersicht** – Tages- und Monatsansicht mit Summen je Kunde, Einträge nachträglich bearbeiten oder manuell anlegen (jede Änderung wird protokolliert)
+- **Übersicht** – Tages- und Monatsansicht mit Summen je Kunde, Einträge nachträglich bearbeiten, manuell anlegen oder einzeln endgültig löschen (jede Änderung wird protokolliert; vor dem Löschen fragt Tracksy nach)
 - **Export** – Leistungsnachweis je Kunde oder für alle Kunden, als Monatsbericht (Tage zusammengefasst) oder Tätigkeitsbericht, als XLSX (eigenes Layout oder eigene Vorlage) und CSV; Aufrunden (z. B. 15 Minuten, jede angefangene Einheit zählt, getrennt für Regelzeit und Zeit außerhalb) nur im Export, die Rohzeiten bleiben erhalten
 - **Regelarbeitszeit und Zuschläge** – Regelarbeitszeit je Wochentag; Arbeit außerhalb wird im Export getrennt ausgewiesen (Beginn, Ende, Stunden) und gewichtet: werktags außerhalb der Regelzeit mindestens ×1,25, Samstag ×1,5, Sonn- und Feiertag ×2 (Faktoren einstellbar). Gesetzliche Feiertage (bundesweit plus gewähltes Bundesland) werden lokal berechnet, eigene Feiertage und Urlaub lassen sich als Tage oder Zeiträume eintragen ([mehr dazu](#regelarbeitszeit-und-zuschläge))
-- **Datenpflege** – Sicherung, Aufbewahrungsfrist und gezieltes Löschen (DSGVO-Löschkonzept)
+- **Datenpflege** – Sicherung, Aufbewahrungsfrist sowie gezieltes Löschen, auch einzelner Einträge (DSGVO-Löschkonzept)
 - **Hell und dunkel** – wie im System oder fest hell/dunkel (Einstellungen → Allgemein → Darstellung), vollständig per Tastatur bedienbar; eigene Farbpalette, auf allen Desktops gleich
 
 ## Datenschutz
@@ -145,7 +145,7 @@ Ehrlich und vollständig: Die Installation ist **nicht** offline. Für die eigen
 
 | Paket | Version | Lizenz | Wofür |
 |---|---|---|---|
-| `numpy` | 2.5.4 | BSD-3-Clause | Verarbeitung der Audiodaten im Arbeitsspeicher (Spracherkennung) – größter Download, ca. 17 MB |
+| `numpy` | 2.5.5 | BSD-3-Clause | Verarbeitung der Audiodaten im Arbeitsspeicher (Spracherkennung) – größter Download, ca. 17 MB |
 | `sounddevice` | 0.5.6 | MIT | Zugriff aufs Mikrofon (über die Systembibliothek PortAudio) |
 | `cffi` | 2.1.1 | MIT-0 | Unterbau von `sounddevice` |
 | `pycparser` | 3.12 | BSD-3-Clause | Unterbau von `cffi` |
@@ -202,6 +202,13 @@ Tracksy nutzt die mehrsprachigen Whisper-Modelle von OpenAI (MIT-Lizenz) im Form
 
 ### Fenster und Leiste
 Im Reiter **Erfassen** gibst du Kunde, Thema, Ticket und Ort ein und startest die Zeit. Die laufende Zeit, Pause und Stopp sind jederzeit sichtbar. Der Reiter **Übersicht** zeigt Tag oder Monat mit Summen je Kunde; Einträge lassen sich dort bearbeiten, anlegen und exportieren. Das Symbol in der Leiste zeigt den Zustand und bietet Start/Stopp, Pause, Mikrofon und „Fenster öffnen“. Fenster schließen beendet Tracksy nicht.
+
+### Einzelnen Eintrag löschen
+In der **Übersicht** einen Eintrag anklicken → **Eintrag bearbeiten** → ganz unten **Eintrag löschen**. Tracksy fragt mit Datum, Zeit und Kunde nach; **OK** löscht, **Abbrechen** (vorgewählt, auch Escape) lässt alles, wie es ist. Gelöscht werden der Eintrag mit Tätigkeiten, Pausen, Änderungsverlauf und Zeilen im CSV-Protokoll – endgültig, ohne Wiederherstellung. Bereits angelegte Sicherungen und schon erzeugte Exporte enthalten den Eintrag weiterhin; entferne sie bei Bedarf selbst. Den laufenden Task kann man so nicht löschen (dafür „Verwerfen“ beim Stoppen).
+
+<p align="center">
+  <img src="assets/screenshot-eintrag-loeschen.png" alt="Tracksy: Eintrag bearbeiten mit Knopf „Eintrag löschen“ und Rückfrage (Beispieldaten)" width="600">
+</p>
 
 ### Tastenkürzel
 
@@ -320,7 +327,7 @@ Tracksy ist derzeit nur auf **Deutsch** verfügbar (Oberfläche und Sprachbefehl
 - **Rundung:** Jede angefangene Einheit zählt (Einstellung z. B. 15 oder 30 Minuten), und zwar getrennt für Regelzeit und Zeit außerhalb. Beispiel bei 15 Minuten: 50 min regulär + 20 min außerhalb = 60 + 30 min. **Hinweis zu 0.11:** Weil die Rundung erst beim Export berechnet wird, können sich abgerechnete Summen auch für bereits erfasste Einträge gegenüber älteren Versionen erhöhen.
 - **Datenschutz:** Der Export zeigt jetzt ausdrücklich, ob abends, am Wochenende oder an Feiertagen gearbeitet wurde; über die Feiertage ist das Bundesland ableitbar. Bei Mitarbeiterdaten Rechtsgrundlage und Datenminimierung beachten.
 - Formate: XLSX „Leistungsnachweis“ pro Kunde und Monat (Summenformeln, Remote/Vor Ort getrennt) oder CSV (Semikolon, UTF-8, Dezimalkomma, alle Werte in Anführungszeichen, Schutz vor Formel-Injektion). Tipp: Beim Öffnen der CSV in LibreOffice nur „Semikolon“ als Trennzeichen wählen, nicht zusätzlich „Komma“.
-- Sicherung: `zeit backup` oder Einstellungen → Daten. Sicherungen enthalten personenbezogene Daten – bitte geschützt aufbewahren. Sicherungen im Datenverzeichnis unterliegen der Aufbewahrungsfrist; beim Löschen bietet Tracksy an, sie mit zu entfernen. Sicherungen an anderen Orten musst du selbst verwalten. Eine Sicherung, die nach dem Stichtag angelegt wurde, enthält ältere Einträge noch so lange, bis sie selbst älter als die Frist ist. Nicht von Frist und Löschen erfasst werden: Urlaub und eigene Feiertage (stehen in den Einstellungen – dort aus dem Feld entfernen), Kopien `config.toml.ungueltig-…` (selbst löschen) und der Ordner `_alt-…` nach einem Umzug des Speicherorts.
+- Sicherung: `zeit backup` oder Einstellungen → Daten. Sicherungen enthalten personenbezogene Daten – bitte geschützt aufbewahren. Sicherungen im Datenverzeichnis unterliegen der Aufbewahrungsfrist; beim Löschen bietet Tracksy an, sie mit zu entfernen. Sicherungen an anderen Orten musst du selbst verwalten. Beim Löschen eines einzelnen Eintrags bleiben bestehende Sicherungen und Exporte unverändert und enthalten ihn weiter. Eine Sicherung, die nach dem Stichtag angelegt wurde, enthält ältere Einträge noch so lange, bis sie selbst älter als die Frist ist. Nicht von Frist und Löschen erfasst werden: Urlaub und eigene Feiertage (stehen in den Einstellungen – dort aus dem Feld entfernen), Kopien `config.toml.ungueltig-…` (selbst löschen) und der Ordner `_alt-…` nach einem Umzug des Speicherorts.
 
 ## Technik
 

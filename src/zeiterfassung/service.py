@@ -42,7 +42,7 @@ from .core.sanitize import (
 from .core.status import build_status, state_of, status_to_json
 from .core.timeutil import ensure_aware, from_iso, now as _now, to_iso
 from .storage.csvlog import CsvProtocol
-from .storage.db import Database
+from .storage.db import PURGEABLE_STATUSES, Database
 from .storage.maintenance import (
     BackupCleanup,
     InternalBackup,
@@ -60,6 +60,8 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     "TrackerService",
+    "EntryActiveError",
+    "EntryDeletedPartially",
     "EntryNotFound",
     "InvalidTimeError",
     "PendingStartError",
@@ -118,6 +120,17 @@ class EntryNotFound(LookupError):
 class PendingStartError(RuntimeError):
     """Stopp/Verwerfen ist gespeichert, der vorgemerkte Start (pending_start)
     aber gescheitert. Ursache in ``__cause__``; Meldung deutsch."""
+
+
+class EntryActiveError(ValueError):
+    """Eintrag ist aktiv (running/paused/stopping) und darf nicht gelöscht werden."""
+
+
+class EntryDeletedPartially(RuntimeError):
+    """Eintrag ist aus der Datenbank gelöscht, das CSV-Protokoll aber noch nicht.
+
+    Die Protokollzeilen holt der Merkzettel beim nächsten Start/Löschen nach.
+    """
 
 
 class InvalidTimeError(ValueError):
@@ -923,6 +936,47 @@ class TrackerService:
     def purge_discarded(self, *, keep_backup: bool = False) -> PurgeResult:
         """Alle verworfenen Einträge endgültig löschen (Ereignis ``purged``)."""
         return self._purge(None, True, keep_backup)
+
+    def delete_entry(self, entry_uuid: str, *, keep_backup: bool = False) -> PurgeResult:
+        """Genau einen abgeschlossenen Eintrag endgültig löschen.
+
+        Entfernt Eintrag, Tätigkeiten, Pausen, seine Audit-Zeilen und seine
+        Zeilen im CSV-Protokoll (gleiche Kette wie :meth:`purge_before`: Sperre,
+        Merkzettel, ``VACUUM``). Nur gespeicherte/verworfene Einträge.
+        Audit-Zeile ``purge`` ohne UUID/Inhalte; die Rückfrage macht die
+        Oberfläche. Erfolg → Ereignis ``purged``.
+
+        Ausnahmen: aktiver Eintrag → ``EntryActiveError`` (``ValueError``);
+        unbekannte oder inzwischen gelöschte UUID → ``EntryNotFound``
+        (``LookupError``); in der Datenbank gelöscht, CSV-Protokoll gescheitert →
+        Ereignis ``purged`` und ``EntryDeletedPartially`` (Nachholen per Merkzettel).
+        """
+        if not isinstance(entry_uuid, str) or not entry_uuid:
+            raise EntryNotFound(str(entry_uuid))
+        with self._lock:
+            entry = self.get_entry(entry_uuid)
+            if entry.status not in PURGEABLE_STATUSES or (
+                self._active is not None and self._active.uuid == entry_uuid
+            ):
+                raise EntryActiveError("Ein laufender Eintrag kann nicht gelöscht werden – "
+                                       "bitte zuerst stoppen oder verwerfen.")
+            try:
+                result = purge(self.db, self.csv, uuids=[entry_uuid],
+                               keep_backup=keep_backup, now=self._now())
+            except Exception as exc:
+                if self.db.existing_uuids([entry_uuid]):
+                    raise  # nichts gelöscht → echter Fehlschlag
+                partial = exc  # DB gelöscht, CSV per Merkzettel später
+            else:
+                partial = None
+        if partial is not None:
+            self._notify("purged")
+            raise EntryDeletedPartially(
+                "Eintrag gelöscht; Protokoll wird beim nächsten Start bereinigt") from partial
+        if result.entries == 0:  # zwischenzeitlich von einem anderen Prozess gelöscht
+            raise EntryNotFound(entry_uuid)
+        self._notify("purged")
+        return result
 
     def apply_retention(self, today: date | None = None) -> PurgeResult | None:
         """Aufbewahrungsfrist ``general.retention_months`` anwenden (0 = nichts tun).

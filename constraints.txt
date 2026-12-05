@@ -12,7 +12,7 @@
 # Nächster Schritt: Hashes (--require-hashes).
 
 # direkte Abhängigkeiten
-numpy==2.5.4
+numpy==2.5.5
 openpyxl==3.1.5
 sounddevice==0.5.6
 tomli_w==1.2.0

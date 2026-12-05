@@ -631,6 +631,49 @@ def purge_done(count: int, discarded: bool = False) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Einzelnen Eintrag löschen (Übersicht → Eintrag bearbeiten)
+# ---------------------------------------------------------------------------
+DELETE_ENTRY_BUTTON = "Eintrag löschen"
+DELETE_ENTRY_HEADING = "Eintrag löschen?"
+DELETE_ENTRY_DONE = "Eintrag gelöscht"
+DELETE_ENTRY_PARTIAL = ("Eintrag gelöscht – das CSV-Protokoll konnte noch nicht bereinigt werden; "
+                        "Tracksy versucht es beim nächsten Start erneut")
+
+
+def delete_entry_label(e: Any) -> str:
+    """Kurzbezeichnung für die Rückfrage: ``Mo., 02.11.2026, 07:00–07:45, ACME``.
+
+    Nur im Fenster verwenden – enthält den Kundennamen (nie in Logs oder
+    Systembenachrichtigungen).
+    """
+    st = e.start_at.astimezone()
+    span = f"{format_hhmm(st)}–{format_hhmm(e.end_at.astimezone() if e.end_at else None)}"
+    return f"{format_date_compact(st.date())}, {span}, {e.customer or 'ohne Kunde'}"
+
+
+def delete_entry_body(e: Any) -> str:
+    """Text der Rückfrage: was gelöscht wird und was bleibt (Sicherungen)."""
+    return (f"„{delete_entry_label(e)}“ wird samt Tätigkeiten, Pausen, Änderungsverlauf "
+            "und Protokollzeilen endgültig gelöscht und lässt sich nicht wiederherstellen. "
+            "Bereits angelegte Sicherungen enthalten den Eintrag weiterhin.")
+
+
+def delete_entry_error(exc: BaseException) -> str:
+    """Verständliche Meldung ohne technische Details (keine Pfade, keine SQL-Texte).
+
+    Nur ``EntryActiveError`` ergibt den Hinweis auf den laufenden Task – andere
+    ``ValueError`` (z. B. unbekannter CSV-Tabellenkopf) sind allgemeine Fehler.
+    """
+    from ..service import EntryActiveError  # spät: viewmodel bleibt leicht importierbar
+
+    if isinstance(exc, EntryActiveError):
+        return "Ein laufender Task lässt sich nicht löschen. Bitte zuerst abschließen."
+    if isinstance(exc, LookupError):
+        return "Der Eintrag ist nicht mehr vorhanden."
+    return "Löschen fehlgeschlagen. Bitte später erneut versuchen."
+
+
+# ---------------------------------------------------------------------------
 # Exportdialog: Gesamtexport-Hinweis, Endung + Überschreiben
 # ---------------------------------------------------------------------------
 ALL_CUSTOMERS_NOTE_TITLE = "Enthält die Daten aller Kunden"
